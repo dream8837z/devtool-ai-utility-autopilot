@@ -265,10 +265,10 @@ def run_pipeline(cfg: ToolForgeConfig | None = None) -> dict[str, Any]:
            f"    <lastBuildDate>{rfc(last)}</lastBuildDate>\n{items}  </channel>\n</rss>\n")
 
     audit = audit_dist(cfg)
-    if not cache_hit:
-        indexnow_res = "skipped(cache_miss)"
-    else:
-        indexnow_res = ping_indexnow(cfg, changed)
+    # IndexNow runs after deploy (python -m toolforge_engine.indexnow); a cache miss queues nothing (R-16)
+    pending = sorted(changed) if cache_hit else []
+    (hp.parent / "indexnow_pending.json").write_text(json.dumps(pending, indent=0) + "\n", encoding="utf-8")
+    indexnow_res = f"queued:{len(pending)}" if cache_hit else "skipped(cache_miss)"
     result = {"build_date": today, "policy": policy, "changed_urls": len(changed), "cache_hit": cache_hit,
               "indexnow": indexnow_res, "audit": audit}
     if audit["status"] != "PASS":
