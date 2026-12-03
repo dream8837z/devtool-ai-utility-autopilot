@@ -348,6 +348,10 @@ def build_core_pages(cfg: ToolForgeConfig) -> list[Page]:
         + '<section class="sec prose"><p>You may use the tools and copy the recipes for personal and commercial work. The site is provided as is, '
         "and we may change or remove tools at any time.</p></section>"
     )
+    terms_link = f'<section class="sec prose"><p>See also the <a href="{bp}/terms.html">terms of use</a>.</p></section>'
+    about += terms_link
+    privacy += terms_link
+    disclaimer += terms_link
     legal = [
         ("about.html", "About ToolForge", "What ToolForge is, who runs it, and how affiliate links and ads are handled.", about),
         ("privacy.html", "Privacy policy", "ToolForge tools run in your browser. What is stored locally and which third-party services may load.", privacy),
