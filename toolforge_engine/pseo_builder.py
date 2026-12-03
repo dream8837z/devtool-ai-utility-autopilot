@@ -215,9 +215,15 @@ def build_http_pages(cfg: ToolForgeConfig) -> list[Page]:
 
 
 def _card(cfg: ToolForgeConfig, cid: str, href: str, title: str, desc: str, tag: str) -> str:
-    return (f'<a class="card card--tool" href="{esc(href)}" aria-labelledby="{cid}-t" aria-describedby="{cid}-d">'
-            f'<span class="card__title" id="{cid}-t">{esc(title)}</span><span class="card__desc" id="{cid}-d">{esc(desc)}</span>'
-            f'<span class="tag">{esc(tag)}</span></a>')
+    # Accessible name = title + description + tag, in visual order. A title-only name fails WCAG 2.5.3
+    # (axe label-content-name-mismatch, serious -> L-14), because the whole card is the link's visible label.
+    # aria-describedby is dropped: the description is already part of the name and would be read twice.
+    # The spaces between spans keep the visible text word-separated (axe joins inline text nodes as-is);
+    # .card is a flex column, so they do not affect layout.
+    return (f'<a class="card card--tool" href="{esc(href)}" aria-labelledby="{cid}-t {cid}-d {cid}-g">'
+            f'<span class="card__title" id="{cid}-t">{esc(title)}</span> '
+            f'<span class="card__desc" id="{cid}-d">{esc(desc)}</span> '
+            f'<span class="tag" id="{cid}-g">{esc(tag)}</span></a>')
 
 
 TAG = {"validate": "Validate", "encode": "Encode", "generate": "Generate", "seo": "Content", "reference": "Reference"}
