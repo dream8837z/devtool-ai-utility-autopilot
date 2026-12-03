@@ -2,7 +2,9 @@
 :root{--accent:#5b3fd1;--accent-ink:#ffffff;--accent-weak:#eeeafd}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--accent:#a593ff;--accent-ink:#0b1020;--accent-weak:#221c3f}}
 :root[data-theme="dark"]{--accent:#a593ff;--accent-ink:#0b1020;--accent-weak:#221c3f}
-.ygg-footer p a{display:inline;min-height:0}
+/* L-13: tool scripts fill results after first paint; reserve the classic scrollbar so the centered layout does not shift at 1280 */
+html{scrollbar-gutter:stable}
+.ygg-footer p a{display:inline;min-height:0;text-decoration:underline}
 .page-head{margin:var(--s4) 0}
 .page-head h1{margin:0 0 var(--s2)}
 .lead{margin:0;color:var(--text-2);max-width:var(--maxw-text)}

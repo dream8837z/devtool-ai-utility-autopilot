@@ -10,6 +10,7 @@ import hashlib
 import html
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -57,10 +58,20 @@ def esc(s: Any) -> str:
 # ---------------------------------------------------------------- assets
 
 
+def minify_css(src: str) -> str:
+    """Stage-3 weight pass: drop comments and whitespace around {};,> only (spaces inside calc() and
+    media queries are kept). Sources under web/ds stay byte-identical to the WS-1 originals."""
+    s = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+    s = re.sub(r"\s+", " ", s)
+    s = re.sub(r"\s*([{};,>])\s*", r"\1", s)
+    return s.replace(";}", "}").strip() + "\n"
+
+
 @lru_cache(maxsize=1)
 def assets() -> dict[str, bytes]:
     """{published path: bytes} for the hashed CSS and JS (one file each)."""
-    css = b"".join((WEB / "ds" / n).read_bytes() for n in ("tokens.css", "site.css")) + (WEB / "devtool.css").read_bytes()
+    raw = b"".join((WEB / "ds" / n).read_bytes() for n in ("tokens.css", "site.css")) + (WEB / "devtool.css").read_bytes()
+    css = minify_css(raw.decode("utf-8")).encode("utf-8")
     js = (WEB / "app.js").read_bytes()
     out = {}
     for name, ext, data in (("site", "css", css), ("app", "js", js)):
