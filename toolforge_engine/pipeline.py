@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import ToolForgeConfig, load_config
+from .downloads import RECIPES_ZIP_REL, recipes_zip_bytes
 from .pseo_builder import (
     build_core_pages,
     build_cron_pages,
@@ -124,6 +125,9 @@ def run_pipeline(cfg: ToolForgeConfig | None = None) -> dict[str, Any]:
     _write(cfg.dist_dir, "ads.txt", f"google.com, {cfg.adsense_pub_id}, DIRECT, f08c47fec0942fa0\n")
     _write(cfg.dist_dir, f"{cfg.indexnow_key}.txt", f"{cfg.indexnow_key}\n")
     _write(cfg.dist_dir, ".nojekyll", "")
+    zip_path = cfg.dist_dir / RECIPES_ZIP_REL
+    zip_path.parent.mkdir(parents=True, exist_ok=True)
+    zip_path.write_bytes(recipes_zip_bytes())
 
     # llms.txt for AI search engines (ChatGPT / Perplexity / Claude GEO)
     llms_lines = [

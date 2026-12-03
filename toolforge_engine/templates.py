@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from .config import ToolForgeConfig
+from .downloads import RECIPES_ZIP_REL, recipes_count, recipes_zip_kb
 
 CSS = """
 :root {
@@ -58,6 +59,9 @@ pre { background:var(--surface-2); border:1px solid var(--border); border-radius
 table { width:100%; border-collapse:collapse; margin-top:8px; font-size:0.9rem; }
 th, td { padding:9px 11px; border-bottom:1px solid var(--border); text-align:left; }
 th { color:var(--muted); font-size:0.8rem; text-transform:uppercase; }
+.table-wrap { overflow-x:auto; }
+caption { text-align:left; color:var(--muted); font-size:0.84rem; padding-bottom:6px; }
+.aff-title { font-weight:700; margin:0 0 6px; }
 footer { border-top:1px solid var(--border); margin-top:36px; padding-top:20px; font-size:0.84rem; color:var(--muted); }
 """.strip()
 
@@ -73,6 +77,30 @@ def render_ad(cfg: ToolForgeConfig, slot: str = "mid") -> str:
         f'data-ad-format="auto" data-full-width-responsive="true"></ins>'
         f'<script>(adsbygoogle = window.adsbygoogle || []).push({{}});</script>'
         f'</div>'
+    )
+
+
+AFFILIATE_DISCLOSURE_EN = (
+    "Disclosure: some links are affiliate links. If you buy through them, "
+    "we may earn a commission at no extra cost to you."
+)
+
+
+def render_affiliate_box(cfg: ToolForgeConfig) -> str:
+    """R-12: affiliate box only when AFFILIATE_US_* links exist; disclosure sits above the links."""
+    if not cfg.affiliate_us:
+        return ""
+    links = "".join(
+        f'<a class="btn sec btn-sm" href="{html.escape(url)}" target="_blank" '
+        f'rel="sponsored nofollow noopener">{html.escape(label)}</a>'
+        for label, url in cfg.affiliate_us
+    )
+    return (
+        '<aside class="card aff-box" style="margin-top:20px" aria-label="Partner links">'
+        '<p class="aff-title">Tools we link to</p>'
+        f'<p class="muted aff-disclosure">{html.escape(AFFILIATE_DISCLOSURE_EN)}</p>'
+        f'<div class="share-bar">{links}</div>'
+        "</aside>"
     )
 
 
@@ -132,26 +160,12 @@ def render_page(
   </header>
   <main class="wrap">
     {body_html}
-    <section class="card" style="margin-top:20px;border-color:rgba(96,165,250,0.45);background:linear-gradient(135deg,rgba(96,165,250,0.10),rgba(52,211,153,0.08))">
-      <div class="grid-2">
-        <div>
-          <span class="badge green">Pro Digital Vault &amp; Chrome Extension</span>
-          <h3>ToolForge Pro — AI Prompt Vault &amp; Offline Chrome Extension</h3>
-          <p class="muted" style="font-size:0.86rem">Download the complete offline CSV, Notion, and JSON bundle of 80 prompts/cron/regex/HTTP guides plus the Manifest V3 Chrome Extension package.</p>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <a class="btn green btn-sm" href="{html.escape(cfg.gumroad_vault_url)}" target="_blank" rel="noopener">Download AI &amp; DevOps Vault (.ZIP) →</a>
-            <a class="btn sec btn-sm" href="{html.escape(cfg.chrome_ext_url)}" target="_blank" rel="noopener">Chrome Extension (.ZIP) →</a>
-          </div>
-        </div>
-        <div>
-          <span class="badge">쿠팡 파트너스 개발자·데스크셋업 특가 (ID: {html.escape(cfg.coupang_partner_id)})</span>
-          <h3>오늘의 쿠팡 로켓배송 IT·노트북·모니터·골드박스 특가</h3>
-          <p class="muted" style="font-size:0.86rem">개발자·크리에이터 홈오피스 장비 및 매일 업데이트되는 쿠팡 로켓배송·골드박스 일일특가를 확인하세요.</p>
-          <a class="btn btn-sm" href="{html.escape(cfg.affiliate_cloud_url)}" target="_blank" rel="nofollow sponsored noopener">쿠팡 로켓배송·골드박스 특가 바로가기 →</a>
-          <p class="muted" style="font-size:0.74rem;margin-top:8px">※ 이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.</p>
-        </div>
-      </div>
+    <section class="card" style="margin-top:20px">
+      <h3>Free download: {recipes_count()} recipes as text files (ZIP, {recipes_zip_kb()}KB)</h3>
+      <p class="muted">Cron schedules, regex patterns with test samples, AI prompt templates, and HTTP status fixes in four plain-text files. No sign-up.</p>
+      <a class="btn sec btn-sm" href="{prefix}{RECIPES_ZIP_REL}" download>Download recipes ZIP</a>
     </section>
+    {render_affiliate_box(cfg)}
     <section class="card" style="margin-top:20px">
       <h3>Share or Bookmark This Free Client-Side Tool</h3>
       <p class="muted" style="font-size:0.86rem">100% browser-based — your data never leaves your device. Copy a direct link or Markdown citation for your README/blog:</p>

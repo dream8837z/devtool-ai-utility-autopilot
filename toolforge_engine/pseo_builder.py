@@ -4,6 +4,7 @@ from __future__ import annotations
 import html
 
 from .config import ToolForgeConfig
+from .recipe_checks import cron_test_table, regex_test_table
 from .recipes_db import CRON_RECIPES, HTTP_CODES, PROMPT_RECIPES, REGEX_RECIPES
 from .templates import render_ad, render_page
 
@@ -30,6 +31,7 @@ def build_cron_pages(cfg: ToolForgeConfig, updated: str) -> list[tuple[str, str,
     - cron: "{html.escape(item['expr'])}"</pre>
         <button class="btn green btn-sm" onclick="navigator.clipboard.writeText('{html.escape(item['expr'])}')">Copy Cron Expression</button>
         </section>
+        <section class="card"><h2>Schedule Check</h2>{cron_test_table(item)}</section>
         {render_ad(cfg, "cron-seo")}
         <section class="card"><h3>Related Cron Schedules</h3><div class="pills">{related}</div></section>"""
         pages.append((rel, title, render_page(cfg, rel, title, desc, body, updated)))
@@ -58,6 +60,7 @@ pattern = re.compile(r"{html.escape(item['pattern'])}")
 print(bool(pattern.search("{html.escape(item['sample'])}")))</pre>
         <button class="btn green btn-sm" onclick="navigator.clipboard.writeText(document.getElementById('rxP').textContent)">Copy Regex Pattern</button>
         </section>
+        <section class="card"><h2>Test Cases</h2>{regex_test_table(item)}</section>
         {render_ad(cfg, "regex-seo")}
         <section class="card"><h3>More Production Regex Patterns</h3><div class="pills">{related}</div></section>"""
         pages.append((rel, title, render_page(cfg, rel, title, desc, body, updated)))
