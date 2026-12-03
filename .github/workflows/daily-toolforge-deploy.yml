@@ -1,53 +1,85 @@
-name: Daily ToolForge Pro Build, IndexNow Ping & Deploy
+name: ToolForge build and deploy
 
 on:
   push:
     branches:
       - main
   schedule:
-    # 매일 4회 (05:00, 11:00, 17:00, 23:00 KST) 고빈도 빌드 · IndexNow 색인 핑 · 배포
-    - cron: "0 2,8,14,20 * * *"
+    # weekly, Monday 03:23 UTC (D-11); content changes deploy on push
+    - cron: "23 3 * * 1"
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and test only (no deploy, no IndexNow)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
 
 jobs:
-  build-and-audit:
+  build-deploy:
+    if: vars.AUTOPILOT_PAUSED != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      DRY_RUN: ${{ inputs.dry_run == true && 'true' || 'false' }}
+      SITE_URL: "https://dream8837z.github.io/devtool-ai-utility-autopilot"
+      ADSENSE_CLIENT_ID: ${{ vars.ADSENSE_CLIENT_ID || 'ca-pub-9014872001634608' }}
+      ADSENSE_SLOT_TOOL: ${{ vars.ADSENSE_SLOT_TOOL }}
+      GA4_MEASUREMENT_ID: ${{ vars.GA4_MEASUREMENT_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run unit & integration tests
+      - name: Restore page hashes (R-16)
+        uses: actions/cache/restore@v4
+        with:
+          path: data/page_hashes.json
+          key: devtool-hashes-${{ github.run_id }}
+          restore-keys: devtool-hashes-
+      - name: Unit tests
         run: python3 -m unittest discover -s tests -v
-      - name: Build 95-page Non-YMYL DevTools & AI Prompt site
+      - name: Build site
         env:
-          SITE_URL: "https://dream8837z.github.io/devtool-ai-utility-autopilot"
-          ADSENSE_CLIENT_ID: ${{ secrets.ADSENSE_CLIENT_ID || 'ca-pub-9014872001634608' }}
           ENABLE_INDEXNOW: "false"
-          AFFILIATE_CLOUD_URL: ${{ secrets.AFFILIATE_CLOUD_URL }}
-          AFFILIATE_AI_URL: ${{ secrets.AFFILIATE_AI_URL }}
-          GUMROAD_VAULT_URL: ${{ secrets.GUMROAD_VAULT_URL }}
-        run: python3 -m toolforge_engine
+        run: |
+          python3 -m toolforge_engine
+          python3 scripts/lint_copy.py --cards dist
+          {
+            echo "### ToolForge build"
+            echo "- pages: $(find dist -name '*.html' | wc -l)"
+            echo "- index pages in sitemap: $(grep -c '<loc>' dist/sitemap.xml)"
+            echo "- changed index URLs: $(python3 -c 'import json;print(len(json.load(open("data/indexnow_pending.json"))))')"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Save page hashes
+        if: env.DRY_RUN != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: data/page_hashes.json
+          key: devtool-hashes-${{ github.run_id }}
       - uses: actions/upload-pages-artifact@v3
+        if: env.DRY_RUN != 'true'
         with:
           path: dist
-
-  deploy-pages:
-    needs: build-and-audit
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
       - id: deployment
+        if: env.DRY_RUN != 'true'
         uses: actions/deploy-pages@v4
-      - name: Ping IndexNow (Bing / Naver / DuckDuckGo instant indexing)
-        run: |
-          curl -sS -X POST "https://api.indexnow.org/IndexNow" \
-            -H "Content-Type: application/json; charset=utf-8" \
-            -d '{"host":"dream8837z.github.io","key":"toolforgeindexnowkey2026901487","keyLocation":"https://dream8837z.github.io/devtool-ai-utility-autopilot/toolforgeindexnowkey2026901487.txt","urlList":["https://dream8837z.github.io/devtool-ai-utility-autopilot/","https://dream8837z.github.io/devtool-ai-utility-autopilot/tools/json-formatter-validator.html","https://dream8837z.github.io/devtool-ai-utility-autopilot/tools/cron-expression-builder.html","https://dream8837z.github.io/devtool-ai-utility-autopilot/tools/regex-tester-cheatsheet.html","https://dream8837z.github.io/devtool-ai-utility-autopilot/tools/ai-prompt-optimizer.html"]}' || true
+      - name: IndexNow for changed URLs (D-12)
+        if: env.DRY_RUN != 'true'
+        env:
+          ENABLE_INDEXNOW: ${{ vars.ENABLE_INDEXNOW || 'false' }}
+          INDEXNOW_KEY: toolforgeindexnowkey2026901487
+        run: python3 -m toolforge_engine.indexnow data/indexnow_pending.json
