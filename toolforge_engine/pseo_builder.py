@@ -12,6 +12,7 @@ from datetime import datetime
 from .catalog import FAMILIES, FAMILY_BY_KEY, SECTION_BY_SLUG, SECTIONS, TOOL_BY_SLUG, TOOLS, fit, tools_in
 from .config import ToolForgeConfig
 from .cron_text import describe, next_runs
+from .http_details import HEURISTIC_CACHEABLE, HTTP_DETAILS, HTTP_EXAMPLES, HTTP_EXTRA_CAUSE
 from .downloads import RECIPES_ZIP_REL, recipes_count, recipes_zip_kb
 from .recipe_checks import cron_test_table, regex_test_table
 from .recipes_db import CRON_RECIPES, HTTP_CODES, PROMPT_RECIPES, REGEX_RECIPES
@@ -161,6 +162,25 @@ HTTP_CLASS = {
 }
 
 
+def _http_detail(code: str) -> str:
+    """D-05: causes, fixes by server, client handling, and a facts table written for this one code."""
+    d = HTTP_DETAILS.get(code)
+    if not d:
+        return ""
+    facts = [("Defined in", d["spec"]), ("Cacheable by default", "Yes" if code in HEURISTIC_CACHEABLE else "No, only with explicit cache headers"),
+             ("Retry automatically", d["retry"])]
+    return (
+        f'<section class="sec prose" aria-labelledby="why-t"><h2 id="why-t">Common causes of {code}</h2><ul>'
+        + "".join(f"<li>{c}</li>" for c in [*d["causes"], HTTP_EXTRA_CAUSE.get(code, "")] if c) + "</ul></section>"
+        f'<section class="sec prose" aria-labelledby="srv-t"><h2 id="srv-t">Fixes by server and setup</h2><ul>'
+        + "".join(f"<li><strong>{esc(w)}.</strong> {t}</li>" for w, t in d["fixes"]) + "</ul></section>"
+        f'<section class="sec prose" aria-labelledby="cli-t"><h2 id="cli-t">Handling {code} in client code</h2><p>{d["client"]}</p>'
+        + (f'<p>An example response:</p><pre class="code">{esc(HTTP_EXAMPLES[code])}</pre>' if code in HTTP_EXAMPLES else "")
+        +        '<div class="table-wrap"><table><caption class="sr-only">Facts about this status code</caption><tbody>'
+        + "".join(f'<tr><th scope="row">{esc(k)}</th><td>{esc(v)}</td></tr>' for k, v in facts) + "</tbody></table></div></section>"
+    )
+
+
 def build_http_pages(cfg: ToolForgeConfig) -> list[Page]:
     bp = base_path(cfg)
     pages = []
@@ -174,7 +194,8 @@ def build_http_pages(cfg: ToolForgeConfig) -> list[Page]:
         body = (
             _head(f"HTTP {item['code']} {item['name']}", esc(item["meaning"]))
             + f'<section class="sec prose" aria-labelledby="fix-t"><h2 id="fix-t">What to check first</h2><p>{esc(item["fix"])}</p></section>'
-            '<section class="sec prose" aria-labelledby="see-t"><h2 id="see-t">See the status yourself</h2>'
+            + _http_detail(item["code"])
+            + '<section class="sec prose" aria-labelledby="see-t"><h2 id="see-t">See the status yourself</h2>'
             f'<pre class="code">{esc(curl)}</pre><p>The first command prints only the status code. The second prints the response headers, '
             "where <code>Location</code>, <code>Retry-After</code>, and <code>WWW-Authenticate</code> often explain the code.</p></section>"
             f'<section class="sec prose" aria-labelledby="cls-t"><h2 id="cls-t">The {item["code"][0]}xx class</h2><p>{HTTP_CLASS.get(item["code"][0], "")}</p></section>'
