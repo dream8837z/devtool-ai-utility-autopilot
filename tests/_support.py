@@ -14,6 +14,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# R-16: a cache-miss build would GET the live sitemap; tests stay offline unless a case sets a fixture path.
+os.environ.setdefault("LIVE_SITEMAP_URL", "off")
 sys.path.insert(0, str(ROOT))
 
 from toolforge_engine.config import ToolForgeConfig  # noqa: E402

@@ -107,8 +107,9 @@ class Page:
     schema: list[dict[str, Any]] = field(default_factory=list)
     related: list[tuple[str, str]] = field(default_factory=list)         # (label, root-absolute href)
     family: str | None = None
-    index: bool = True
+    index: bool = True              # listed: sitemap, search, ads, IndexNow
     words: int = 0
+    canonical_rel: str | None = None   # R-01 J >= 0.8: rel=canonical to the family representative, no noindex
 
 
 # ---------------------------------------------------------------- shell
@@ -288,9 +289,11 @@ def render_page(cfg: ToolForgeConfig, page: Page) -> str:
     """HTML with DATE_PLACEHOLDER still in JSON-LD (the pipeline fills it from page_hashes)."""
     bp = base_path(cfg)
     url = canonical(cfg, page.rel)
+    canon_url = canonical(cfg, page.canonical_rel) if page.canonical_rel else url
     title = f"{page.title} | {BRAND}"
     page.description = fit_desc(page.description)
-    robots = "index, follow" if page.index else "noindex, follow"
+    # R-01: a canonicalised variant is never noindex at the same time; noindex pages keep a self canonical
+    robots = "index, follow" if page.index or page.canonical_rel else "noindex, follow"
     graph = schema_for(cfg, page)
     ld = ""
     if graph:
@@ -324,7 +327,7 @@ def render_page(cfg: ToolForgeConfig, page: Page) -> str:
   <title>{esc(title)}</title>
   <meta name="description" content="{esc(page.description)}">
   <meta name="robots" content="{robots}">
-  <link rel="canonical" href="{esc(url)}">
+  <link rel="canonical" href="{esc(canon_url)}">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="{BRAND}">
   <meta property="og:title" content="{esc(title)}">

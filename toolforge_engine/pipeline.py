@@ -1,9 +1,11 @@
 """Build orchestrator: pages, index policy, content-hash lastmod, sitemap, search index, feeds, audit.
 
 R-16: ``lastmod`` (sitemap, JSON-LD ``dateModified``, feed) is the date a page's content hash last
-changed, kept in ``data/page_hashes.json`` (restored from the Actions cache in CI). On a cache miss the
-build uses the build date and sends no IndexNow ping; otherwise IndexNow gets only the changed index URLs,
-and only when ``ENABLE_INDEXNOW=true`` (D-12).
+changed, kept in ``data/page_hashes.json`` (restored from the Actions cache in CI). On a cache miss
+(file missing or unreadable) the build reads the live sitemap with one read-only GET and uses each URL's
+``<lastmod>``; only URLs absent from it get the build date. A cache-miss run queues no IndexNow URLs.
+Otherwise IndexNow gets only the changed index URLs, and only when ``ENABLE_INDEXNOW=true`` (D-12).
+``LIVE_SITEMAP_URL`` overrides the source: an http(s) URL, a local file path, or ``off``.
 """
 from __future__ import annotations
 
@@ -23,7 +25,7 @@ from typing import Any
 from .catalog import SECTION_BY_SLUG
 from .config import ToolForgeConfig, load_config
 from .downloads import RECIPES_ZIP_REL, recipes_zip_bytes
-from .index_policy import apply_policy
+from .index_policy import GscPrefixError, apply_policy, load_gsc
 from .pseo_builder import (
     build_core_pages,
     build_cron_pages,
@@ -49,6 +51,35 @@ def _write(base: Path, rel: str, content: str | bytes) -> None:
 def hashes_path(cfg: ToolForgeConfig) -> Path:
     env = os.environ.get("PAGE_HASHES_PATH", "").strip()
     return Path(env) if env else cfg.dist_dir.parent / "data" / "page_hashes.json"
+
+
+_SM_NS = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+_DATE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
+
+
+def live_sitemap_lastmods(cfg: ToolForgeConfig) -> dict[str, str]:
+    """R-16 cache miss: {loc: YYYY-MM-DD} from the live sitemap (read-only GET). Any failure gives {}."""
+    src = os.environ.get("LIVE_SITEMAP_URL", "").strip() or f"{cfg.site_url}/sitemap.xml"
+    if src.lower() == "off":
+        return {}
+    try:
+        if src.startswith(("http://", "https://")):
+            req = urllib.request.Request(src, headers={"User-Agent": "toolforge-build"})
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                raw = resp.read(5_000_000)
+        else:
+            raw = Path(src.removeprefix("file://")).read_bytes()
+        tree = ET.fromstring(raw)
+    except Exception as e:  # noqa: BLE001 - outage or bad XML: fall back to the build date (plan 7.1)
+        print(f"::warning title=live-sitemap::{e.__class__.__name__}; cache-miss lastmod falls back to the build date")
+        return {}
+    out: dict[str, str] = {}
+    for url in tree.iter(f"{_SM_NS}url"):
+        loc = (url.findtext(f"{_SM_NS}loc") or "").strip()
+        m = _DATE.match((url.findtext(f"{_SM_NS}lastmod") or "").strip())
+        if loc and m:
+            out[loc] = m.group(1)
+    return out
 
 
 def build_pages(cfg: ToolForgeConfig) -> list[Page]:
@@ -118,10 +149,19 @@ def audit_dist(cfg: ToolForgeConfig) -> dict[str, Any]:
         noindex = "noindex" in robots
         if noindex and ("adsbygoogle" in txt or "googlesyndication" in txt):
             errors.append(f"check4: {rel} noindex page carries ad code")
+        self_canon = canonical(cfg, rel)
         if noindex == (canon in sitemap_urls):
             errors.append(f"check4: {rel} sitemap membership disagrees with robots {robots!r}")
-        if canon != canonical(cfg, rel):
-            errors.append(f"check5: {rel} canonical {canon} is not self")
+        if canon != self_canon:
+            # R-01: only an indexable variant may point elsewhere, and only at a listed representative
+            if noindex:
+                errors.append(f"check5: {rel} noindex and canonical to another URL {canon}")
+            elif canon not in sitemap_urls:
+                errors.append(f"check5: {rel} canonical {canon} is not self or a listed representative")
+            elif self_canon in sitemap_urls:
+                errors.append(f"check4: {rel} canonicalised variant is in the sitemap")
+            if "adsbygoogle" in txt or "googlesyndication" in txt:
+                errors.append(f"check4: {rel} canonicalised variant carries ad code")
         for block in _LD.findall(txt):
             try:
                 json.loads(block)
@@ -173,7 +213,12 @@ def run_pipeline(cfg: ToolForgeConfig | None = None) -> dict[str, Any]:
     cfg.dist_dir.mkdir(parents=True, exist_ok=True)
 
     pages = build_pages(cfg)
-    policy = apply_policy(pages)
+    gsc_errors: list[str] = []
+    try:
+        gsc = load_gsc(cfg.dist_dir.parent / "data" / "gsc_pages_devtool.csv", cfg.site_url)
+    except GscPrefixError as e:   # R-02: a foreign URL in the CSV fails the seo audit
+        gsc, gsc_errors = None, [f"check4: {e}"]
+    policy = apply_policy(pages, gsc, url_of=lambda p: canonical(cfg, p.rel))
 
     hp = hashes_path(cfg)
     cache_hit = hp.exists()
@@ -183,13 +228,17 @@ def run_pipeline(cfg: ToolForgeConfig | None = None) -> dict[str, Any]:
             old = json.loads(hp.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             old, cache_hit = {}, False
+    live = {} if cache_hit else live_sitemap_lastmods(cfg)
     new: dict[str, dict[str, str]] = {}
     changed: list[str] = []
     for p in pages:
         doc = render_page(cfg, p)
         h = hashlib.sha256(doc.encode("utf-8")).hexdigest()[:16]
         prev = old.get(p.rel)
-        lastmod = prev["lastmod"] if prev and prev.get("hash") == h else today
+        if cache_hit:
+            lastmod = prev["lastmod"] if prev and prev.get("hash") == h else today
+        else:
+            lastmod = live.get(canonical(cfg, p.rel), today)
         if not prev or prev.get("hash") != h:
             if p.index:
                 changed.append(canonical(cfg, p.rel))
@@ -265,11 +314,16 @@ def run_pipeline(cfg: ToolForgeConfig | None = None) -> dict[str, Any]:
            f"    <lastBuildDate>{rfc(last)}</lastBuildDate>\n{items}  </channel>\n</rss>\n")
 
     audit = audit_dist(cfg)
+    if gsc_errors:
+        audit["errors"] = (gsc_errors + audit["errors"])[:20]
+        audit["error_count"] += len(gsc_errors)
+        audit["status"] = "FAIL"
     # IndexNow runs after deploy (python -m toolforge_engine.indexnow); a cache miss queues nothing (R-16)
     pending = sorted(changed) if cache_hit else []
     (hp.parent / "indexnow_pending.json").write_text(json.dumps(pending, indent=0) + "\n", encoding="utf-8")
     indexnow_res = f"queued:{len(pending)}" if cache_hit else "skipped(cache_miss)"
     result = {"build_date": today, "policy": policy, "changed_urls": len(changed), "cache_hit": cache_hit,
+              "live_sitemap_urls": len(live),
               "indexnow": indexnow_res, "audit": audit}
     if audit["status"] != "PASS":
         print(json.dumps(result, indent=2, ensure_ascii=False))

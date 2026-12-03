@@ -15,12 +15,19 @@ def robots(t: str) -> str:
     return re.search(r'<meta name="robots" content="([^"]+)"', t).group(1)
 
 
+def canon_is_self(rel: str, t: str) -> bool:
+    href = re.search(r'<link rel="canonical" href="([^"]+)"', t).group(1)
+    path = rel[: -len("index.html")] if rel.endswith("index.html") else rel
+    return href == f"https://dream8837z.github.io{BP}/{path}"
+
+
 class TestIndexCaps(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.dist, cls.res = default_build()
         cls.files = html_files(cls.dist)
-        cls.index = {r for r, t in cls.files.items() if "noindex" not in robots(t)}
+        # listed = indexable and self-canonical (R-01 canonicalised variants are not listed)
+        cls.index = {r for r, t in cls.files.items() if "noindex" not in robots(t) and canon_is_self(r, t)}
 
     def test_cap(self) -> None:
         self.assertLessEqual(len(self.index), MAX_INDEX)

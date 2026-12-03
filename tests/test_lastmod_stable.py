@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -34,6 +35,35 @@ class TestLastmodStable(unittest.TestCase):
             self.assertNotIn("Updated ", (cfg.dist_dir / "index.html").read_text(encoding="utf-8"))
             app = (cfg.dist_dir / "tools" / "json-formatter-validator.html").read_text(encoding="utf-8")
             self.assertIn('"dateModified": "2026-01-02"', app)
+
+    def test_cache_miss_uses_live_sitemap(self) -> None:
+        fixture = Path(__file__).resolve().parent / "fixtures" / "live_sitemap.xml"
+        old = os.environ.get("LIVE_SITEMAP_URL")
+        os.environ["LIVE_SITEMAP_URL"] = str(fixture)
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                cfg = make_cfg(Path(td) / "dist")
+                res = run_pipeline(cfg)
+                self.assertFalse(res["cache_hit"])
+                self.assertEqual(res["live_sitemap_urls"], 2)
+                self.assertEqual(res["indexnow"], "skipped(cache_miss)")
+                pending = json.loads((Path(td) / "data" / "indexnow_pending.json").read_text())
+                self.assertEqual(pending, [])
+                sm = (cfg.dist_dir / "sitemap.xml").read_text(encoding="utf-8")
+                base = "https://dream8837z.github.io/devtool-ai-utility-autopilot/"
+                self.assertIn(f"<loc>{base}</loc><lastmod>2026-03-04</lastmod>", sm)
+                self.assertIn(f"<loc>{base}tools/json-formatter-validator.html</loc><lastmod>2026-03-04</lastmod>", sm)
+                app = (cfg.dist_dir / "tools" / "json-formatter-validator.html").read_text(encoding="utf-8")
+                self.assertIn('"dateModified": "2026-03-04"', app)
+                # URLs missing from the live sitemap fall back to the build date
+                self.assertIn(f"<loc>{base}tools/regex-tester-cheatsheet.html</loc><lastmod>{res['build_date']}</lastmod>", sm)
+                hashes = json.loads((Path(td) / "data" / "page_hashes.json").read_text())
+                self.assertEqual(hashes["tools/json-formatter-validator.html"]["lastmod"], "2026-03-04")
+        finally:
+            if old is None:
+                os.environ.pop("LIVE_SITEMAP_URL", None)
+            else:
+                os.environ["LIVE_SITEMAP_URL"] = old
 
 
 if __name__ == "__main__":
