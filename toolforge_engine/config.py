@@ -40,10 +40,7 @@ def load_config(project_root: Path | None = None) -> ToolForgeConfig:
         "https://dream8837z.github.io/devtool-ai-utility-autopilot",
     ).rstrip("/")
     return ToolForgeConfig(
-        site_name=os.environ.get(
-            "SITE_NAME",
-            "ToolForge Pro — Free Online DevTools, Cron, Regex & AI Prompt Utilities",
-        ),
+        site_name=os.environ.get("SITE_NAME", "ToolForge"),
         site_url=site_url,
         host="dream8837z.github.io",
         root_portal_url=os.environ.get("ROOT_PORTAL_URL", "https://dream8837z.github.io/"),

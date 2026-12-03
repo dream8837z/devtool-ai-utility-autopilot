@@ -62,7 +62,7 @@ class TestDefaultBuild(unittest.TestCase):
 
     def test_audit_passes(self) -> None:
         self.assertEqual(self.res["audit"]["status"], "PASS")
-        self.assertEqual(self.res["audit"]["page_count"], 95)
+        self.assertEqual(self.res["audit"]["page_count"], 104)  # 95 published URLs + 4 section hubs, reference, 4 family lists
 
     def test_no_coupang_anywhere(self) -> None:
         hits = [(n, m.group(0)) for n, t in self.files.items() for m in [FORBIDDEN.search(t)] if m]
@@ -94,11 +94,11 @@ class TestDefaultBuild(unittest.TestCase):
 
     def test_regex_and_cron_pages_have_test_tables(self) -> None:
         rx = self.files["regex/regex-strong-password.html"]
-        self.assertIn("Test Cases", rx)
+        self.assertIn("Test cases", rx)
         self.assertIn("Forge#2027!", rx)
         self.assertNotIn(">Fail<", rx)
         cron = self.files["cron/cron-every-15-minutes.html"]
-        self.assertIn("Schedule Check", cron)
+        self.assertIn("Schedule check", cron)
         self.assertNotIn(">Fail<", cron)
 
 

@@ -1,78 +1,147 @@
-"""Main orchestrator: build 95 pages, llms.txt, RSS feed, IndexNow key & ping, SEO audit."""
+"""Build orchestrator: pages, index policy, content-hash lastmod, sitemap, search index, feeds, audit.
+
+R-16: ``lastmod`` (sitemap, JSON-LD ``dateModified``, feed) is the date a page's content hash last
+changed, kept in ``data/page_hashes.json`` (restored from the Actions cache in CI). On a cache miss the
+build uses the build date and sends no IndexNow ping; otherwise IndexNow gets only the changed index URLs,
+and only when ``ENABLE_INDEXNOW=true`` (D-12).
+"""
 from __future__ import annotations
 
+import hashlib
 import html as html_lib
 import json
+import os
 import re
 import shutil
 import sys
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
-from email.utils import format_datetime
 from pathlib import Path
 from typing import Any
 
+from .catalog import SECTION_BY_SLUG
 from .config import ToolForgeConfig, load_config
 from .downloads import RECIPES_ZIP_REL, recipes_zip_bytes
+from .index_policy import apply_policy
 from .pseo_builder import (
     build_core_pages,
     build_cron_pages,
+    build_family_indexes,
     build_http_pages,
     build_prompt_pages,
     build_regex_pages,
+    build_section_hubs,
 )
+from .templates import DATE_PLACEHOLDER, Page, assets, base_path, canonical, page_url, render_page
 from .tools_builder import build_all_tools
 
 
-def _write(base: Path, rel: str, content: str) -> None:
+def _write(base: Path, rel: str, content: str | bytes) -> None:
     p = base / rel
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(content, encoding="utf-8")
+    if isinstance(content, bytes):
+        p.write_bytes(content)
+    else:
+        p.write_text(content, encoding="utf-8")
+
+
+def hashes_path(cfg: ToolForgeConfig) -> Path:
+    env = os.environ.get("PAGE_HASHES_PATH", "").strip()
+    return Path(env) if env else cfg.dist_dir.parent / "data" / "page_hashes.json"
+
+
+def build_pages(cfg: ToolForgeConfig) -> list[Page]:
+    tools = build_all_tools(cfg)
+    recipes = build_cron_pages(cfg) + build_regex_pages(cfg) + build_prompt_pages(cfg) + build_http_pages(cfg)
+    return build_core_pages(cfg) + build_section_hubs(cfg) + build_family_indexes(cfg, recipes) + tools + recipes
+
+
+# ---------------------------------------------------------------- audit (D-13: five checks)
+
+_HREF = re.compile(r'href="([^"]+)"')
+_TITLE = re.compile(r"<title>(.*?)</title>", re.S)
+_DESC = re.compile(r'<meta name="description" content="([^"]*)"')
+_ROBOTS = re.compile(r'<meta name="robots" content="([^"]*)"')
+_CANON = re.compile(r'<link rel="canonical" href="([^"]*)"')
+_LD = re.compile(r'<script type="application/ld\+json">(.*?)</script>', re.S)
 
 
 def audit_dist(cfg: ToolForgeConfig) -> dict[str, Any]:
+    """1 required files and XML, 2 links, 3 titles and descriptions (L-10 EN), 4 index/ads/sitemap (R-05, R-07),
+    5 canonical and JSON-LD (R-14)."""
     dist = cfg.dist_dir
+    bp = base_path(cfg)
     files = sorted(dist.rglob("*.html"))
     errors: list[str] = []
-    if len(files) < 90:
-        errors.append(f"Expected >= 90 pages, found {len(files)}")
-    for req in ("sitemap.xml", "robots.txt", "ads.txt", "llms.txt", "feed.xml", f"{cfg.indexnow_key}.txt"):
+    for req in ("sitemap.xml", "robots.txt", "ads.txt", "llms.txt", "feed.xml", "search-index.json", f"{cfg.indexnow_key}.txt"):
         if not (dist / req).exists():
-            errors.append(f"Missing required root file: {req}")
+            errors.append(f"check1: missing {req}")
+    sitemap_urls: set[str] = set()
     for xml_name in ("sitemap.xml", "feed.xml"):
         xp = dist / xml_name
         if xp.exists():
             try:
-                ET.fromstring(xp.read_bytes())
-            except Exception as e:
-                errors.append(f"{xml_name}: invalid XML ({e})")
+                tree = ET.fromstring(xp.read_bytes())
+                if xml_name == "sitemap.xml":
+                    sitemap_urls = {e.text or "" for e in tree.iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")}
+            except ET.ParseError as e:
+                errors.append(f"check1: {xml_name} invalid XML ({e})")
     seen: set[str] = set()
     for f in files:
         txt = f.read_text(encoding="utf-8")
         rel = f.relative_to(dist).as_posix()
-        m = re.search(r"<title>(.*?)</title>", txt, re.S)
-        if not m:
-            errors.append(f"{rel}: missing title")
-        else:
-            t = m.group(1).strip()
-            if t in seen:
-                errors.append(f"{rel}: duplicate title {t}")
-            seen.add(t)
-        if cfg.adsense_client_id and cfg.adsense_client_id not in txt:
-            errors.append(f"{rel}: missing AdSense ID")
-        for href in re.findall(r'href="([^"]+)"', txt):
-            if href.startswith(("http://", "https://", "#", "mailto:", "javascript:", "${")):
+        for href in _HREF.findall(re.sub(r"<script\b.*?</script>", "", txt, flags=re.S)):
+            if href.startswith(("http://", "https://", "#", "mailto:")):
                 continue
-            target = (f.parent / href.split("#")[0].split("?")[0]).resolve()
+            path = href.split("#")[0].split("?")[0]
+            if path.startswith("/"):
+                if not path.startswith(bp + "/"):
+                    continue   # another site on the same origin
+                target = dist / path[len(bp) + 1:]
+            else:
+                target = f.parent / path
+            if target.is_dir() or path.endswith("/"):
+                target = target / "index.html"
             if not target.exists():
-                errors.append(f"{rel}: broken link {href}")
+                errors.append(f"check2: {rel} broken link {href}")
+        m = _TITLE.search(txt)
+        title = html_lib.unescape(m.group(1).strip()) if m else ""
+        desc = html_lib.unescape((_DESC.search(txt) or [None, ""])[1]) if _DESC.search(txt) else ""
+        if not title or title in seen:
+            errors.append(f"check3: {rel} missing or duplicate title {title!r}")
+        seen.add(title)
+        if len(title) > 60 or not 0 < len(desc) <= 155:
+            errors.append(f"check3: {rel} title {len(title)} / description {len(desc)} out of range")
+        robots = (_ROBOTS.search(txt) or [None, ""])[1] if _ROBOTS.search(txt) else ""
+        canon = (_CANON.search(txt) or [None, ""])[1] if _CANON.search(txt) else ""
+        noindex = "noindex" in robots
+        if noindex and ("adsbygoogle" in txt or "googlesyndication" in txt):
+            errors.append(f"check4: {rel} noindex page carries ad code")
+        if noindex == (canon in sitemap_urls):
+            errors.append(f"check4: {rel} sitemap membership disagrees with robots {robots!r}")
+        if canon != canonical(cfg, rel):
+            errors.append(f"check5: {rel} canonical {canon} is not self")
+        for block in _LD.findall(txt):
+            try:
+                json.loads(block)
+            except ValueError:
+                errors.append(f"check5: {rel} JSON-LD does not parse")
+        if DATE_PLACEHOLDER in txt:
+            errors.append(f"check5: {rel} dateModified placeholder left")
     return {"status": "PASS" if not errors else "FAIL", "page_count": len(files), "error_count": len(errors), "errors": errors[:20]}
+
+
+# ---------------------------------------------------------------- IndexNow (changed URLs only)
 
 
 def ping_indexnow(cfg: ToolForgeConfig, urls: list[str]) -> str:
     if not cfg.enable_indexnow:
         return "disabled"
+    if os.environ.get("DRY_RUN", "").lower() == "true":
+        return "dry_run"
+    if not urls:
+        return "no_changes"
     payload = {
         "host": cfg.host,
         "key": cfg.indexnow_key,
@@ -87,93 +156,121 @@ def ping_indexnow(cfg: ToolForgeConfig, urls: list[str]) -> str:
         )
         with urllib.request.urlopen(req, timeout=12) as resp:
             return f"http_{resp.status}"
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - external outage is a warning, not a failure (plan 7.1)
+        print(f"::warning title=indexnow::{e.__class__.__name__}")
         return f"skipped({e.__class__.__name__})"
+
+
+# ---------------------------------------------------------------- run
 
 
 def run_pipeline(cfg: ToolForgeConfig | None = None) -> dict[str, Any]:
     cfg = cfg or load_config()
-    updated = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     if cfg.dist_dir.exists():
         shutil.rmtree(cfg.dist_dir)
     cfg.dist_dir.mkdir(parents=True, exist_ok=True)
 
-    tools = build_all_tools(cfg, updated)
-    crons = build_cron_pages(cfg, updated)
-    regexes = build_regex_pages(cfg, updated)
-    prompts = build_prompt_pages(cfg, updated)
-    https = build_http_pages(cfg, updated)
-    cores = build_core_pages(cfg, updated, tools, crons, regexes, prompts, https)
+    pages = build_pages(cfg)
+    policy = apply_policy(pages)
 
-    all_rel: list[str] = []
-    for group in (tools, crons, regexes, prompts, https):
-        for rel, _, doc in group:
-            _write(cfg.dist_dir, rel, doc)
-            all_rel.append(rel)
-    for rel, doc in cores:
-        _write(cfg.dist_dir, rel, doc)
-        all_rel.append(rel)
+    hp = hashes_path(cfg)
+    cache_hit = hp.exists()
+    old: dict[str, dict[str, str]] = {}
+    if cache_hit:
+        try:
+            old = json.loads(hp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            old, cache_hit = {}, False
+    new: dict[str, dict[str, str]] = {}
+    changed: list[str] = []
+    for p in pages:
+        doc = render_page(cfg, p)
+        h = hashlib.sha256(doc.encode("utf-8")).hexdigest()[:16]
+        prev = old.get(p.rel)
+        lastmod = prev["lastmod"] if prev and prev.get("hash") == h else today
+        if not prev or prev.get("hash") != h:
+            if p.index:
+                changed.append(canonical(cfg, p.rel))
+        new[p.rel] = {"hash": h, "lastmod": lastmod}
+        _write(cfg.dist_dir, p.rel, doc.replace(DATE_PLACEHOLDER, lastmod))
+    hp.parent.mkdir(parents=True, exist_ok=True)
+    hp.write_text(json.dumps(new, indent=1, sort_keys=True) + "\n", encoding="utf-8")
 
-    full_urls = [f"{cfg.site_url}/" if r == "index.html" else f"{cfg.site_url}/{r}" for r in sorted(all_rel)]
-    sitemap_entries = [
-        f"  <url><loc>{u}</loc><lastmod>{updated}</lastmod><priority>{'1.0' if u.endswith('/') else ('0.9' if '/tools/' in u else '0.75')}</priority></url>"
-        for u in full_urls
-    ]
-    _write(cfg.dist_dir, "sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + "\n".join(sitemap_entries) + "\n</urlset>\n")
+    for rel, data in assets().items():
+        _write(cfg.dist_dir, rel, data)
+
+    indexed = [p for p in pages if p.index]
+    entries = "\n".join(
+        f"  <url><loc>{html_lib.escape(canonical(cfg, p.rel))}</loc><lastmod>{new[p.rel]['lastmod']}</lastmod></url>"
+        for p in sorted(indexed, key=lambda p: p.rel)
+    )
+    _write(cfg.dist_dir, "sitemap.xml",
+           '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+           + entries + "\n</urlset>\n")
     _write(cfg.dist_dir, "robots.txt", f"User-agent: *\nAllow: /\nSitemap: {cfg.site_url}/sitemap.xml\n")
-    _write(cfg.dist_dir, "ads.txt", f"google.com, {cfg.adsense_pub_id}, DIRECT, f08c47fec0942fa0\n")
+    if cfg.adsense_pub_id:
+        _write(cfg.dist_dir, "ads.txt", f"google.com, {cfg.adsense_pub_id}, DIRECT, f08c47fec0942fa0\n")
+    else:
+        _write(cfg.dist_dir, "ads.txt", "# no ad network configured\n")
     _write(cfg.dist_dir, f"{cfg.indexnow_key}.txt", f"{cfg.indexnow_key}\n")
     _write(cfg.dist_dir, ".nojekyll", "")
-    zip_path = cfg.dist_dir / RECIPES_ZIP_REL
-    zip_path.parent.mkdir(parents=True, exist_ok=True)
-    zip_path.write_bytes(recipes_zip_bytes())
+    _write(cfg.dist_dir, RECIPES_ZIP_REL, recipes_zip_bytes())
 
-    # llms.txt for AI search engines (ChatGPT / Perplexity / Claude GEO)
-    llms_lines = [
-        "# ToolForge Pro",
-        "> Free 100% client-side developer tools, Cron schedules, Regex patterns, HTTP status guides, and AI prompt templates.",
-        "",
-        "## Interactive Tools",
-        *[f"- [{t}]({cfg.site_url}/{r})" for r, t, _ in tools],
-        "",
-        "## Sister Hubs",
-        f"- [WealthStack Studio (Micro-SaaS & Passive Income)]({cfg.wealthstack_url})",
-        f"- [MoneyFinLab (KR Finance & Subsidy Calculators)]({cfg.kr_hub_url})",
+    # search index for the shared combobox (plan 3.5): index URLs only, {t,u,c,site,lang}
+    rows = [
+        {"t": p.title, "u": page_url(cfg, p.rel), "c": SECTION_BY_SLUG[p.section]["label"] if p.section else "ToolForge",
+         "site": "devtool", "lang": "en"}
+        for p in pages if p.index and p.kind in ("tool", "hub", "family", "recipe", "home")
     ]
-    _write(cfg.dist_dir, "llms.txt", "\n".join(llms_lines) + "\n")
+    _write(cfg.dist_dir, "search-index.json", json.dumps(rows, ensure_ascii=False, separators=(",", ":")))
 
-    # RSS 2.0 feed (strict XML-escaped with pubDate & description for Naver/Bing validators)
-    pub_rfc = format_datetime(datetime.now(timezone.utc))
-    rss_items = "".join(
-        f"    <item>\n"
-        f"      <title>{html_lib.escape(t)}</title>\n"
-        f"      <link>{html_lib.escape(cfg.site_url + '/' + r)}</link>\n"
-        f"      <guid isPermaLink=\"true\">{html_lib.escape(cfg.site_url + '/' + r)}</guid>\n"
-        f"      <description>{html_lib.escape(t)} — Free 100% client-side web utility on ToolForge Pro.</description>\n"
-        f"      <pubDate>{pub_rfc}</pubDate>\n"
-        f"    </item>\n"
-        for r, t, _ in (tools + prompts[:10])
+    tools = [p for p in pages if p.kind == "tool"]
+    llms = [
+        "# ToolForge",
+        "> Developer tools that run in the browser: JSON formatter, regex tester, cron explainer, JWT decoder, encoders, and generators,",
+        "> plus cron, regex, prompt, and HTTP status reference lists. A FinToolLab service.",
+        "",
+        "## Tools",
+        *[f"- [{p.title}]({canonical(cfg, p.rel)}): {p.description}" for p in tools],
+        "",
+        "## Reference",
+        *[f"- [{p.title}]({canonical(cfg, p.rel)})" for p in pages if p.kind in ("hub", "family")],
+        "",
+        "## Related sites",
+        f"- [WealthStack savings and dividend calculators]({cfg.wealthstack_url})",
+        f"- [FinToolLab Korean finance calculators]({cfg.kr_hub_url})",
+    ]
+    _write(cfg.dist_dir, "llms.txt", "\n".join(llms) + "\n")
+
+    def rfc(d: str) -> str:
+        return datetime.strptime(d, "%Y-%m-%d").strftime("%a, %d %b %Y 00:00:00 +0000")
+
+    items = "".join(
+        "    <item>\n"
+        f"      <title>{html_lib.escape(p.title)}</title>\n"
+        f"      <link>{html_lib.escape(canonical(cfg, p.rel))}</link>\n"
+        f"      <guid isPermaLink=\"true\">{html_lib.escape(canonical(cfg, p.rel))}</guid>\n"
+        f"      <description>{html_lib.escape(p.description)}</description>\n"
+        f"      <pubDate>{rfc(new[p.rel]['lastmod'])}</pubDate>\n"
+        "    </item>\n"
+        for p in tools
     )
-    _write(
-        cfg.dist_dir,
-        "feed.xml",
-        '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<rss version="2.0">\n'
-        '  <channel>\n'
-        '    <title>ToolForge Pro</title>\n'
-        f'    <link>{html_lib.escape(cfg.site_url)}/</link>\n'
-        '    <description>Free Browser DevTools, Cron, Regex, HTTP &amp; AI Prompt Utilities</description>\n'
-        '    <language>en</language>\n'
-        f'    <lastBuildDate>{pub_rfc}</lastBuildDate>\n'
-        f'{rss_items}'
-        '  </channel>\n'
-        '</rss>\n',
-    )
+    last = max(new[p.rel]["lastmod"] for p in tools)
+    _write(cfg.dist_dir, "feed.xml",
+           '<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0">\n  <channel>\n    <title>ToolForge</title>\n'
+           f"    <link>{html_lib.escape(cfg.site_url)}/</link>\n"
+           "    <description>Browser developer tools and reference lists</description>\n    <language>en</language>\n"
+           f"    <lastBuildDate>{rfc(last)}</lastBuildDate>\n{items}  </channel>\n</rss>\n")
 
     audit = audit_dist(cfg)
-    indexnow_res = ping_indexnow(cfg, full_urls)
-    result = {"updated_date": updated, "indexnow": indexnow_res, "audit": audit}
+    if not cache_hit:
+        indexnow_res = "skipped(cache_miss)"
+    else:
+        indexnow_res = ping_indexnow(cfg, changed)
+    result = {"build_date": today, "policy": policy, "changed_urls": len(changed), "cache_hit": cache_hit,
+              "indexnow": indexnow_res, "audit": audit}
     if audit["status"] != "PASS":
         print(json.dumps(result, indent=2, ensure_ascii=False))
         sys.exit(1)
