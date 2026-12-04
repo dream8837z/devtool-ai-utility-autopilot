@@ -44,7 +44,7 @@ HTTP_DETAILS: dict[str, dict] = {
         "spec": "RFC 9110, section 15.3.5", "retry": "Safe for DELETE and PUT, which are idempotent",
         "causes": [
             "A DELETE removed the resource and there is nothing to return.",
-            "A PUT or PATCH saved changes and the server does not echo the object.",
+            "PUT or PATCH requests that save changes without echoing the object back.",
             "A CORS preflight OPTIONS request was answered without a body.",
         ],
         "fixes": [
@@ -74,7 +74,7 @@ HTTP_DETAILS: dict[str, dict] = {
         "spec": "RFC 9110, section 15.4.3", "retry": "The client follows Location automatically",
         "causes": [
             "A login wall sends anonymous visitors to <code>/login?next=...</code>.",
-            "A short promotion or A/B test points one URL at another for a while.",
+            "Short promotions or A/B tests that point one URL at another for a while.",
             "A framework default: many <code>redirect()</code> helpers use 302 unless told otherwise.",
         ],
         "fixes": [
@@ -88,7 +88,7 @@ HTTP_DETAILS: dict[str, dict] = {
     "304": {
         "spec": "RFC 9110, section 15.4.5", "retry": "Not needed",
         "causes": [
-            "The browser sent <code>If-None-Match</code> with an ETag that still matches.",
+            "Your browser sent <code>If-None-Match</code> with an ETag that still matches.",
             "The browser sent <code>If-Modified-Since</code> and the file has not changed since then.",
             "A CDN revalidated its copy against the origin and was told to keep it.",
         ],
@@ -149,7 +149,7 @@ HTTP_DETAILS: dict[str, dict] = {
         "spec": "RFC 9110, section 15.5.5", "retry": "No",
         "causes": [
             "A typo or wrong case in the path; Linux hosts and GitHub Pages treat <code>About.html</code> and <code>about.html</code> as different files.",
-            "A single-page app route opened directly, where the host has no file at that path.",
+            "Single-page app routes opened directly, where the host has no file at that path.",
             "A deleted or renamed page that still has links pointing at it.",
         ],
         "fixes": [
@@ -164,7 +164,7 @@ HTTP_DETAILS: dict[str, dict] = {
         "spec": "RFC 9110, section 15.5.6", "retry": "No, use an allowed method",
         "causes": [
             "A form or fetch call uses POST on a route that only defines GET.",
-            "A static host such as GitHub Pages receives a POST, which it never accepts.",
+            "Static hosts such as GitHub Pages receiving a POST, which they never accept.",
             "A CORS preflight OPTIONS request reaches a framework that has no OPTIONS handler.",
         ],
         "fixes": [
@@ -255,7 +255,7 @@ HTTP_DETAILS: dict[str, dict] = {
         "causes": [
             "An unhandled exception in the application code.",
             "A missing environment variable or secret after a deploy.",
-            "A database connection failure or a query error that bubbles up.",
+            "Database connection failures or query errors that bubble up.",
         ],
         "fixes": [
             ("Logs", "Search the application log for the request time or a request ID; the stack trace names the failing line."),
@@ -269,7 +269,7 @@ HTTP_DETAILS: dict[str, dict] = {
         "spec": "RFC 9110, section 15.6.3", "retry": "Yes, with backoff",
         "causes": [
             "The app process behind the proxy crashed or was killed for using too much memory.",
-            "The proxy points at the wrong port or socket path.",
+            "A proxy config that points at the wrong port or socket path.",
             "The upstream closed the connection or sent a malformed response header.",
         ],
         "fixes": [
@@ -299,7 +299,7 @@ HTTP_DETAILS: dict[str, dict] = {
         "spec": "RFC 9110, section 15.6.5", "retry": "Only for idempotent requests",
         "causes": [
             "A slow database query or external API call that runs longer than the proxy waits.",
-            "A long report or export generated inside the request.",
+            "Long reports or exports generated inside the request.",
             "A network path between the proxy and the backend dropping packets.",
         ],
         "fixes": [
