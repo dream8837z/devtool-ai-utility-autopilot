@@ -47,3 +47,5 @@ pre.code{margin:0 0 var(--s4);padding:var(--s3);background:var(--surface);border
 td code,.out code{font-family:var(--mono)}
 .tool-index h3{margin:var(--s5) 0 var(--s2);font-size:var(--fs-lg)}
 .tool-index h3 a{display:inline-flex;align-items:center;min-height:44px;color:var(--text)}
+/* R-08: room for an Auto Ads bottom anchor (100px stub at < 768) so it never covers the footer's last links */
+@media (max-width:767px){body[data-anchor-ad]{padding-bottom:100px}}

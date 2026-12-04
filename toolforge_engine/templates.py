@@ -330,6 +330,9 @@ def render_page(cfg: ToolForgeConfig, page: Page) -> str:
             f'<script async src="https://www.googletagmanager.com/gtag/js?id={g}"></script>'
         )
     aff = render_affiliate_box(cfg) if page.kind in ("home", "tool", "hub") else ""
+    # R-08: Auto Ads may add a bottom anchor (<= 100px at 390); pages that load the ad script reserve that
+    # space below the footer and app.js keeps focused controls above it (vignette/in-page are off in AdSense).
+    anchor_attr = ' data-anchor-ad="reserve"' if adsense_head else ""
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -351,7 +354,7 @@ def render_page(cfg: ToolForgeConfig, page: Page) -> str:
   {adsense_head}
   {ga4_head}
 </head>
-<body data-page-type="{esc(page.kind)}">
+<body data-page-type="{esc(page.kind)}"{anchor_attr}>
 {header_html(cfg, page)}
 {subnav_html(cfg, page)}
 <main id="main" class="wrap">
