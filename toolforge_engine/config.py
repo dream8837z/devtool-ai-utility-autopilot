@@ -1,9 +1,11 @@
-"""Configuration for ToolForge Pro with Coupang Partners (AF9272027) & Release Vault."""
+"""Configuration for ToolForge (English developer tools site)."""
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Mapping
+from urllib.parse import urlparse
 
 
 @dataclass(frozen=True)
@@ -19,11 +21,9 @@ class ToolForgeConfig:
     enable_indexnow: bool
     contact_email: str
     dist_dir: Path
-    affiliate_cloud_url: str = "https://link.coupang.com/a/iSVrev2q5s"
-    affiliate_ai_url: str = "https://link.coupang.com/a/iSVpT5nClE"
-    gumroad_vault_url: str = "https://github.com/dream8837z/devtool-ai-utility-autopilot/releases/download/v1.0.0/ToolForge_AI_Prompt_DevOps_Vault_v1.zip"
-    chrome_ext_url: str = "https://github.com/dream8837z/devtool-ai-utility-autopilot/releases/download/v1.0.0/toolforge-pro-extension-v1.0.0.zip"
-    coupang_partner_id: str = "AF9272027"
+    # R-12: English-site affiliate links come only from AFFILIATE_US_<KEY>_URL +
+    # AFFILIATE_US_<KEY>_LABEL env pairs; Coupang (KR) links are never accepted.
+    affiliate_us: tuple[tuple[str, str], ...] = ()
 
     @property
     def adsense_pub_id(self) -> str:
@@ -40,10 +40,7 @@ def load_config(project_root: Path | None = None) -> ToolForgeConfig:
         "https://dream8837z.github.io/devtool-ai-utility-autopilot",
     ).rstrip("/")
     return ToolForgeConfig(
-        site_name=os.environ.get(
-            "SITE_NAME",
-            "ToolForge Pro — Free Online DevTools, Cron, Regex & AI Prompt Utilities",
-        ),
+        site_name=os.environ.get("SITE_NAME", "ToolForge"),
         site_url=site_url,
         host="dream8837z.github.io",
         root_portal_url=os.environ.get("ROOT_PORTAL_URL", "https://dream8837z.github.io/"),
@@ -57,8 +54,33 @@ def load_config(project_root: Path | None = None) -> ToolForgeConfig:
         enable_indexnow=os.environ.get("ENABLE_INDEXNOW", "false").lower() == "true",
         contact_email=os.environ.get("CONTACT_EMAIL", "contact@toolforge.pro"),
         dist_dir=root / "dist",
-        affiliate_cloud_url=os.environ.get("AFFILIATE_CLOUD_URL", "").strip() or "https://link.coupang.com/a/iSVrev2q5s",
-        affiliate_ai_url=os.environ.get("AFFILIATE_AI_URL", "").strip() or "https://link.coupang.com/a/iSVpT5nClE",
-        gumroad_vault_url=os.environ.get("GUMROAD_VAULT_URL", "").strip() or "https://github.com/dream8837z/devtool-ai-utility-autopilot/releases/download/v1.0.0/ToolForge_AI_Prompt_DevOps_Vault_v1.zip",
-        chrome_ext_url=os.environ.get("CHROME_EXT_URL", "").strip() or "https://github.com/dream8837z/devtool-ai-utility-autopilot/releases/download/v1.0.0/toolforge-pro-extension-v1.0.0.zip",
+        affiliate_us=parse_affiliate_us(os.environ),
     )
+
+
+BLOCKED_AFFILIATE_HOSTS = ("coupang.com", "coupa.ng")
+
+
+def parse_affiliate_us(env: Mapping[str, str]) -> tuple[tuple[str, str], ...]:
+    """Return (label, url) pairs from AFFILIATE_US_<KEY>_URL / _LABEL env vars.
+
+    A link is used only when both URL and label are set, the URL is https and the
+    host is not a Coupang (Korean) domain. Sorted by key for stable output.
+    """
+    links: list[tuple[str, str, str]] = []
+    for name, value in env.items():
+        if not (name.startswith("AFFILIATE_US_") and name.endswith("_URL")):
+            continue
+        key = name[len("AFFILIATE_US_"):-len("_URL")]
+        url = (value or "").strip()
+        label = (env.get(f"AFFILIATE_US_{key}_LABEL") or "").strip()
+        if not key or not url or not label:
+            continue
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or not host:
+            continue
+        if any(host == b or host.endswith("." + b) for b in BLOCKED_AFFILIATE_HOSTS):
+            continue
+        links.append((key, label, url))
+    return tuple((label, url) for _, label, url in sorted(links))

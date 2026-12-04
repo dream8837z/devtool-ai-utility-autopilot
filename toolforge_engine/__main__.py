@@ -1,4 +1,4 @@
-"""CLI entrypoint for ToolForge Pro."""
+"""CLI entrypoint for ToolForge."""
 from __future__ import annotations
 
 import json

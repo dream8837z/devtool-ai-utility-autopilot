@@ -3,3 +3,5 @@ __pycache__/
 .env
 dist/
 .DS_Store
+data/page_hashes.json
+data/indexnow_pending.json

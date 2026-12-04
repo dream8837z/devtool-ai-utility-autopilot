@@ -13,7 +13,7 @@ class TestToolForgePipeline(unittest.TestCase):
     def test_full_build_and_audit(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             cfg = ToolForgeConfig(
-                site_name="ToolForge Pro",
+                site_name="ToolForge",
                 site_url="https://dream8837z.github.io/devtool-ai-utility-autopilot",
                 host="dream8837z.github.io",
                 root_portal_url="https://dream8837z.github.io/",
@@ -28,7 +28,7 @@ class TestToolForgePipeline(unittest.TestCase):
             res = run_pipeline(cfg)
             self.assertEqual(res["audit"]["status"], "PASS")
             self.assertEqual(res["audit"]["error_count"], 0)
-            self.assertEqual(res["audit"]["page_count"], 95)
+            self.assertEqual(res["audit"]["page_count"], 104)
             self.assertTrue((cfg.dist_dir / "llms.txt").exists())
             self.assertTrue((cfg.dist_dir / "feed.xml").exists())
             self.assertTrue((cfg.dist_dir / "toolforgeindexnowkey2026901487.txt").exists())
