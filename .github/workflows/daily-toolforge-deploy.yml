@@ -39,6 +39,7 @@ jobs:
       ADSENSE_CLIENT_ID: ${{ vars.ADSENSE_CLIENT_ID || 'ca-pub-9014872001634608' }}
       ADSENSE_SLOT_TOOL: ${{ vars.ADSENSE_SLOT_TOOL }}
       GA4_MEASUREMENT_ID: ${{ vars.GA4_MEASUREMENT_ID }}
+      STANDALONE_DOMAIN: ${{ vars.STANDALONE_DOMAIN || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -61,7 +62,7 @@ jobs:
           {
             echo "### ToolForge build"
             echo "- pages: $(find dist -name '*.html' | wc -l)"
-            echo "- index pages in sitemap: $(grep -c '<loc>' dist/sitemap.xml)"
+            echo "- index pages in sitemap: $(grep -c '<loc>' dist/sitemap.xml || true)"
             echo "- changed index URLs: $(python3 -c 'import json;print(len(json.load(open("data/indexnow_pending.json"))))')"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Save page hashes

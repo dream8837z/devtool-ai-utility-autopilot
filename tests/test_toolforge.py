@@ -24,6 +24,7 @@ class TestToolForgePipeline(unittest.TestCase):
                 enable_indexnow=False,
                 contact_email="contact@toolforge.pro",
                 dist_dir=Path(td) / "dist",
+                standalone_domain=True,
             )
             res = run_pipeline(cfg)
             self.assertEqual(res["audit"]["status"], "PASS")

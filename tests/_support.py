@@ -37,6 +37,7 @@ def make_cfg(dist: Path, **kw) -> ToolForgeConfig:
         enable_indexnow=False,
         contact_email="contact@example.invalid",
         dist_dir=dist,
+        standalone_domain=kw.pop("standalone_domain", True),
     )
     return dataclasses.replace(base, **kw)
 
@@ -48,7 +49,8 @@ def build(**env) -> tuple[Path, dict]:
     old = {k: os.environ.get(k) for k in env}
     os.environ.update(env)
     try:
-        res = run_pipeline(make_cfg(tmp / "dist"))
+        standalone = None if "STANDALONE_DOMAIN" in env else True
+        res = run_pipeline(make_cfg(tmp / "dist", standalone_domain=standalone))
     finally:
         for k, v in old.items():
             if v is None:
