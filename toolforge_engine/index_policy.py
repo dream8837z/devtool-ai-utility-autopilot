@@ -90,7 +90,7 @@ def load_gsc(path: Path, site_url: str) -> Gsc | None:
 
 
 def apply_policy(pages: list[Page], gsc: Gsc | None = None,
-                 url_of: Callable[[Page], str] | None = None) -> dict[str, int]:
+                 url_of: Callable[[Page], str] | None = None, *, standalone: bool = True) -> dict[str, int]:
     url_of = url_of or (lambda p: p.rel)
 
     def clicks(p: Page) -> int:
@@ -105,6 +105,18 @@ def apply_policy(pages: list[Page], gsc: Gsc | None = None,
         p.index = True
         p.canonical_rel = None
     recipes = [p for p in pages if p.kind == "recipe"]
+    if not standalone:
+        for p in pages:
+            p.index = False
+            p.canonical_rel = None
+        return {
+            "index": 0,
+            "noindex": len(pages),
+            "canonical_other": 0,
+            "j_noindex": 0,
+            "recipe_index": 0,
+            "gsc_csv": int(gsc is not None),
+        }
     for p in recipes:
         p.index = p.words >= MIN_WORDS or exempt(p)
     by_fam: dict[str, list[Page]] = {}

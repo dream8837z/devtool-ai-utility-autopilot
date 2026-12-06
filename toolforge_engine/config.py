@@ -5,7 +5,17 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
+
+
+def resolve_standalone_domain(site_url: str, env: Mapping[str, str] | None = None) -> bool:
+    """Return True when ToolForge runs on a standalone domain or STANDALONE_DOMAIN=true."""
+    src = os.environ if env is None else env
+    raw = src.get("STANDALONE_DOMAIN")
+    if raw is not None and raw.strip() != "":
+        return raw.strip().lower() in {"1", "true", "yes", "on"}
+    host = (urlsplit(site_url).hostname or "").lower()
+    return bool(host) and host != "dream8837z.github.io"
 
 
 @dataclass(frozen=True)
@@ -24,6 +34,13 @@ class ToolForgeConfig:
     # R-12: English-site affiliate links come only from AFFILIATE_US_<KEY>_URL +
     # AFFILIATE_US_<KEY>_LABEL env pairs; Coupang (KR) links are never accepted.
     affiliate_us: tuple[tuple[str, str], ...] = ()
+    standalone_domain: bool | None = None
+
+    @property
+    def is_standalone(self) -> bool:
+        if self.standalone_domain is not None:
+            return self.standalone_domain
+        return resolve_standalone_domain(self.site_url, {})
 
     @property
     def adsense_pub_id(self) -> str:
@@ -39,10 +56,11 @@ def load_config(project_root: Path | None = None) -> ToolForgeConfig:
         "SITE_URL",
         "https://dream8837z.github.io/devtool-ai-utility-autopilot",
     ).rstrip("/")
+    host = (urlsplit(site_url).hostname or "dream8837z.github.io").lower()
     return ToolForgeConfig(
         site_name=os.environ.get("SITE_NAME", "ToolForge"),
         site_url=site_url,
-        host="dream8837z.github.io",
+        host=host,
         root_portal_url=os.environ.get("ROOT_PORTAL_URL", "https://dream8837z.github.io/"),
         kr_hub_url=os.environ.get("KR_HUB_URL", "https://dream8837z.github.io/pseo-revenue-autopilot/"),
         wealthstack_url=os.environ.get(
@@ -55,6 +73,7 @@ def load_config(project_root: Path | None = None) -> ToolForgeConfig:
         contact_email=os.environ.get("CONTACT_EMAIL", "contact@toolforge.pro"),
         dist_dir=root / "dist",
         affiliate_us=parse_affiliate_us(os.environ),
+        standalone_domain=resolve_standalone_domain(site_url),
     )
 
 
