@@ -133,9 +133,9 @@ def header_html(cfg: ToolForgeConfig, page: Page) -> str:
         '<a class="skip-link" href="#main">Skip to content</a>\n<header class="ygg-header">\n'
         f'  <a class="ygg-logo" href="{bp}/">{BRAND}</a>\n'
         '  <nav class="ygg-nav" aria-label="Main"><ul role="list">'
-        '<li><a href="/passive-income-microsaas-autopilot/">Calculators</a></li>'
         f'<li><a href="{bp}/"{cur}>Developer tools</a></li>'
-        '<li><a href="/" lang="ko" hreflang="ko">한국어(핀툴랩)</a></li></ul></nav>\n'
+        f'<li><a href="{bp}/reference/">Reference</a></li>'
+        f'<li><a href="{bp}/about.html#contact">Contact</a></li></ul></nav>\n'
         f'  <button type="button" class="theme-toggle" aria-label="Dark mode" aria-pressed="false">{ICON_MOON}</button>\n'
         "</header>"
     )
@@ -170,30 +170,28 @@ def breadcrumb_html(cfg: ToolForgeConfig, page: Page) -> str:
     )
 
 
-@lru_cache(maxsize=1)
-def _ko_nav() -> list[dict[str, str]]:
-    return json.loads((WEB / "ds" / "nav_links_ko.json").read_text(encoding="utf-8"))
-
-
 def footer_html(cfg: ToolForgeConfig) -> str:
     bp = base_path(cfg)
-    svc = "".join(f'<li><a href="{esc(c["href"])}" lang="ko">{esc(c["nav_label"])}</a></li>' for c in _ko_nav())
-    svc += (
-        '<li><a href="/shortform-agency/" lang="ko">숏폼랩</a></li>'
-        '<li><a href="/passive-income-microsaas-autopilot/">WealthStack</a></li>'
-        f'<li><a href="{bp}/">ToolForge</a></li>'
+    svc = (
+        f'<li><a href="{bp}/validate/">Validate</a></li>'
+        f'<li><a href="{bp}/encode/">Encode</a></li>'
+        f'<li><a href="{bp}/generate/">Generate</a></li>'
+        f'<li><a href="{bp}/seo/">Campaign &amp; Meta</a></li>'
+        f'<li><a href="{bp}/reference/">Reference</a></li>'
     )
     info = (
-        f'<li><a href="{bp}/about.html">About</a></li><li><a href="/contact.html">Contact</a></li>'
-        f'<li><a href="{bp}/privacy.html">Privacy</a></li><li><a href="{bp}/disclaimer.html">Disclaimer</a></li>'
-        '<li><a href="/">FinToolLab</a></li>'
+        f'<li><a href="{bp}/about.html">About</a></li>'
+        f'<li><a href="{bp}/about.html#contact">Contact</a></li>'
+        f'<li><a href="{bp}/privacy.html">Privacy</a></li>'
+        f'<li><a href="{bp}/disclaimer.html">Disclaimer</a></li>'
+        f'<li><a href="{bp}/terms.html">Terms</a></li>'
     )
     return (
         '<footer class="ygg-footer" lang="en">\n'
-        f'  <nav aria-labelledby="ft-svc"><h2 id="ft-svc">Services</h2><ul>{svc}</ul></nav>\n'
+        f'  <nav aria-labelledby="ft-svc"><h2 id="ft-svc">Tools &amp; Reference</h2><ul>{svc}</ul></nav>\n'
         f'  <nav class="ft-info" aria-labelledby="ft-info"><h2 id="ft-info">Site information</h2><ul>{info}</ul></nav>\n'
         f'  <p>Some links may be affiliate links. <a class="inline" href="{bp}/about.html#affiliate">Details</a></p>\n'
-        '  <p class="brand-line">A FinToolLab service.</p>\n'
+        f'  <p class="brand-line">{BRAND} browser developer tools and references.</p>\n'
         "</footer>"
     )
 

@@ -349,13 +349,12 @@ def build_core_pages(cfg: ToolForgeConfig) -> list[Page]:
     about = (
         _head("About ToolForge", "ToolForge is a set of small developer tools and reference lists that run in your browser.")
         + '<section class="sec prose"><p>The tools format and validate JSON, test regular expressions, explain cron schedules, decode tokens, '
-        "and prepare meta tags and campaign links. They are plain HTML and JavaScript; nothing you type is uploaded.</p>"
-        "<p>ToolForge is run by FinToolLab, which also publishes Korean personal finance calculators and the WealthStack savings calculators.</p></section>"
+        "and prepare meta tags and campaign links. They are plain HTML and JavaScript; nothing you type is uploaded.</p></section>"
         '<section class="sec prose" id="affiliate" aria-labelledby="aff-t"><h2 id="aff-t">Affiliate links and ads</h2>'
         "<p>Pages may show Google AdSense ads. When a page links to a paid product through an affiliate program, the link is marked and the "
         "disclosure appears above it. Affiliate links do not change what we recommend or the price you pay.</p></section>"
         '<section class="sec prose" id="contact" aria-labelledby="ct-t"><h2 id="ct-t">Contact</h2>'
-        '<p>Send questions and corrections through the <a href="/contact.html">FinToolLab contact page</a>.</p></section>'
+        f'<p>Send questions and corrections to <a href="mailto:{esc(cfg.contact_email)}">{esc(cfg.contact_email)}</a>.</p></section>'
     )
     privacy = (
         _head("Privacy policy", "What ToolForge collects and what stays in your browser.")

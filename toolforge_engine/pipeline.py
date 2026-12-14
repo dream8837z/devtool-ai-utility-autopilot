@@ -218,7 +218,7 @@ def run_pipeline(cfg: ToolForgeConfig | None = None) -> dict[str, Any]:
         gsc = load_gsc(cfg.dist_dir.parent / "data" / "gsc_pages_devtool.csv", cfg.site_url)
     except GscPrefixError as e:   # R-02: a foreign URL in the CSV fails the seo audit
         gsc, gsc_errors = None, [f"check4: {e}"]
-    policy = apply_policy(pages, gsc, url_of=lambda p: canonical(cfg, p.rel))
+    policy = apply_policy(pages, gsc, url_of=lambda p: canonical(cfg, p.rel), standalone=cfg.is_standalone)
 
     hp = hashes_path(cfg)
     cache_hit = hp.exists()
