@@ -46,7 +46,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Restore page hashes (R-16)
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: data/page_hashes.json
           key: devtool-hashes-${{ github.run_id }}
@@ -69,7 +69,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Save page hashes
         if: env.DRY_RUN != 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: data/page_hashes.json
           key: devtool-hashes-${{ github.run_id }}
