@@ -29,6 +29,7 @@ jobs:
     permissions:
       contents: read
       pages: write
+      issues: write
       id-token: write
     environment:
       name: github-pages
@@ -41,19 +42,21 @@ jobs:
       GA4_MEASUREMENT_ID: ${{ vars.GA4_MEASUREMENT_ID }}
       STANDALONE_DOMAIN: ${{ vars.STANDALONE_DOMAIN || '' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Restore page hashes (R-16)
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: data/page_hashes.json
           key: devtool-hashes-${{ github.run_id }}
           restore-keys: devtool-hashes-
       - name: Unit tests
+        id: tests
         run: python3 -m unittest discover -s tests -v
       - name: Build site
+        id: build
         env:
           ENABLE_INDEXNOW: "false"
         run: |
@@ -67,20 +70,72 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Save page hashes
         if: env.DRY_RUN != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: data/page_hashes.json
           key: devtool-hashes-${{ github.run_id }}
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         if: env.DRY_RUN != 'true'
         with:
           path: dist
       - id: deployment
         if: env.DRY_RUN != 'true'
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
       - name: IndexNow for changed URLs (D-12)
+        id: indexnow
         if: env.DRY_RUN != 'true'
         env:
           ENABLE_INDEXNOW: ${{ vars.ENABLE_INDEXNOW || 'false' }}
           INDEXNOW_KEY: toolforgeindexnowkey2026901487
         run: python3 -m toolforge_engine.indexnow data/indexnow_pending.json
+
+      - name: Record last deploy
+        if: success() && env.DRY_RUN != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/last-deploy"
+          printf '{"deployed_at":"%s","sha":"%s","run_url":"%s","site_url":"%s"}\n' \
+            "$(date -u +%FT%TZ)" "${{ github.sha }}" \
+            "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            "$SITE_URL" > "$RUNNER_TEMP/last-deploy/last_deploy.json"
+          {
+            echo "### Last deploy"
+            echo "- at: $(date -u +%FT%TZ)"
+            echo "- sha: ${{ github.sha }}"
+            echo "- site: $SITE_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: success() && env.DRY_RUN != 'true'
+        with:
+          name: last-deploy
+          path: ${{ runner.temp }}/last-deploy/last_deploy.json
+          if-no-files-found: ignore
+          retention-days: 90
+
+      - name: Alert issue (workflow failed)
+        if: failure()
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          STEP_OUTCOMES: "tests=${{ steps.tests.outcome }},build=${{ steps.build.outcome }},deployment=${{ steps.deployment.outcome }},indexnow=${{ steps.indexnow.outcome }}"
+        run: |
+          title="autopilot-alert: devtool build-deploy failed"
+          body="$(printf '%s\n' \
+            "저장소: ${{ github.repository }}" \
+            "워크플로: ${{ github.workflow }} / Job: ${{ github.job }}" \
+            "실행: $RUN_URL (시도 ${{ github.run_attempt }})" \
+            "SHA: ${{ github.sha }}" \
+            "단계 outcome: $STEP_OUTCOMES" \
+            "로그 원문은 비밀값 유출 위험 때문에 첨부하지 않습니다. 실행 URL의 로그와 진단 아티팩트를 확인하세요.")"
+          echo "::error title=autopilot_failed::$title"
+          echo "### 실패 알림: $title" >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' "$body" >> "$GITHUB_STEP_SUMMARY"
+          gh label create autopilot-alert --color B60205 --force >/dev/null
+          num="$(gh issue list --label autopilot-alert --state open --search "in:title devtool" --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty")"
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --body "$body"
+          else
+            gh issue create --title "$title" --label autopilot-alert --body "$body"
+          fi
