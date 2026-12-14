@@ -79,7 +79,7 @@ jobs:
           path: dist
       - id: deployment
         if: env.DRY_RUN != 'true'
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
       - name: IndexNow for changed URLs (D-12)
         id: indexnow
         if: env.DRY_RUN != 'true'
